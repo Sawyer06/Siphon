@@ -338,7 +338,7 @@ public class EnforcerAI : enemyMove
 
         if (director != null)
         {
-            director.enforcerReportsChaseHasStarted(lastKnownPosition);
+            director.enforcerReportsChaseHasStarted(lastKnownPosition, this);
         }
     }
 

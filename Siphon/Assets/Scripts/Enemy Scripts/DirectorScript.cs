@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Unity.VisualScripting;
 using UnityEngine;
 
@@ -7,6 +8,9 @@ public class DirectorScript : MonoBehaviour
     private float maxAlertLevel;
     private float timeUntilAlertReduction; //every x seconds, alertLevel is reduced a little
     private float maxTimeUntilAlertReduction;
+    private bool treasureIsSafe;
+    private List<EnforcerAI> enforcersInUse;
+    private List<GruntAI> gruntsInUse;
 
     public EnforcerAI findNearestEnforcer(Vector3 currentLocation)
     {
@@ -33,28 +37,45 @@ public class DirectorScript : MonoBehaviour
         return closestEnforcerScript;
     }
 
+    public List<EnforcerAI> findListOfNearestEnforcers(Vector3 currentLocation, int howManyEnforcersToFind)
+    {
+        EnforcerAI[] allEnforcers = FindObjectsByType<EnforcerAI>(FindObjectsSortMode.None);
+        List<EnforcerAI> nearestEnforcers = new List<EnforcerAI>();
+
+        
+
+        //go through all enforcers, find which is closest
+        for (int x = 0; x < howManyEnforcersToFind; x++)
+        {
+            EnforcerAI closestEnforcerScript = null;
+            float closestDistance = 99999;
+
+            for (int i = 0; i < allEnforcers.Length; i++)
+            {
+                EnforcerAI thisEnforcerScript = allEnforcers[i];
+                GameObject enforcer = thisEnforcerScript.GameObject();
+
+                float dist = Vector3.Distance(enforcer.transform.position, currentLocation);
+
+                if (dist < closestDistance)
+                {
+                    if (!nearestEnforcers.Contains(thisEnforcerScript))
+                    {
+                        closestDistance = dist;
+                        closestEnforcerScript = thisEnforcerScript;
+                    }
+
+                }
+            }
+            nearestEnforcers.Add(closestEnforcerScript);
+        }
+        
+
+        return nearestEnforcers;
+    }
+
     public void alertNearestEnforcer(Vector3 playerLocation)
     {
-        //EnforcerAI[] allEnforcers = FindObjectsByType<EnforcerAI>(FindObjectsSortMode.None);
-
-        //EnforcerAI closestEnforcerScript = null;
-        //float closestDistance = 99999;
-
-        ////go through all enforcers, find which is closest
-        //for (int i = 0; i < allEnforcers.Length; i++)
-        //{
-        //    EnforcerAI thisEnforcerScript = allEnforcers[i];
-        //    GameObject enforcer = thisEnforcerScript.GameObject();
-
-        //    float dist = Vector3.Distance(enforcer.transform.position, playerLocation);
-
-        //    if (dist < closestDistance)
-        //    {
-        //        closestDistance = dist;
-        //        closestEnforcerScript = thisEnforcerScript;
-        //    }
-        //}
-
         EnforcerAI closestEnforcerScript = this.findNearestEnforcer(playerLocation);
 
         //send message to enforcer
@@ -63,10 +84,16 @@ public class DirectorScript : MonoBehaviour
             //////////////////////////////////
 
             closestEnforcerScript.InvestigateLocation(playerLocation, this.alertLevel);
+            this.enforcersInUse.Add(closestEnforcerScript);
 
             /////////////////////////////////
         }
     }
+
+    //public void alertSpecificEnforcer(Vector3 goToThisPosition, EnforcerAI thisEnforcer)
+    //{
+    //    thisEnforcer.InvestigateLocation(goToThisPosition, this.alertLevel);
+    //}
 
     public void alertNearestGrunt(Vector3 playerLocation)
     {
@@ -96,6 +123,7 @@ public class DirectorScript : MonoBehaviour
             //////////////////////////////////
 
             closestGruntScript.ScoutArea(playerLocation);
+            this.gruntsInUse.Add(closestGruntScript);
 
             /////////////////////////////////
         }
@@ -144,21 +172,61 @@ public class DirectorScript : MonoBehaviour
                 /////DO STUFF HERE
             }
         }
-            
 
-
+        if (this.enforcersInUse.Contains(thisEnforcer))
+        {
+            this.enforcersInUse.Remove(thisEnforcer);
+        }
+        else
+        {
+            UnityEngine.Debug.Log("DirectorScript->enforcerReportsFailedChase . . .thisEnforcer not in this.enforcersInUse variable");
+        }
+        
 
 
     }
 
-    public void enforcerReportsChaseHasStarted(Vector3 playerLastLocation)
+    public void enforcerReportsChaseHasStarted(Vector3 playerLastLocation, EnforcerAI thisEnforcer)
     {
-        //set enforcer alert level
-        //DO STUFF HERE
-
-        //this.playerChaseInProgress = true;
+        increaseAlertLevel(2.0f);
     }
 
+    public void treasureHasBeenGrabbed(Vector3 treasurePosition)
+    {
+        this.treasureIsSafe = false;
+        this.alertLevel = this.maxAlertLevel;
+
+        //get x nearest enforcers to area
+        int howManyEnforcersToSend = 3;
+        List<EnforcerAI> nearestEnforcers = this.findListOfNearestEnforcers(treasurePosition, howManyEnforcersToSend);
+
+        for (int i = 0; i < nearestEnforcers.Count; i++)
+        {
+            if (nearestEnforcers[i] != null)
+            {
+                nearestEnforcers[i].InvestigateLocation(treasurePosition, this.alertLevel);
+                this.enforcersInUse.Add(nearestEnforcers[i]);
+            }
+            else
+            {
+                UnityEngine.Debug.Log("DirectorScript->treasureHasBeenGrabbed . . . nearestEnforcers i=" + i + " is null");
+                break;
+            }
+            
+        }
+    }
+
+    public void increaseAlertLevel(float thisAmount)
+    {
+        if ( (this.alertLevel + thisAmount) <= this.maxAlertLevel )
+        {
+            this.alertLevel += thisAmount;
+        }
+        else
+        {
+            this.alertLevel = this.maxAlertLevel;
+        }
+    }
 
     void Start()
     {
@@ -168,7 +236,9 @@ public class DirectorScript : MonoBehaviour
         this.maxTimeUntilAlertReduction = 5.0f; 
         this.timeUntilAlertReduction = 0.0f;
         
-        
+        this.treasureIsSafe = true;
+
+        this.enforcersInUse = new List<EnforcerAI>();
     }
 
     // Update is called once per frame

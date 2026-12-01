@@ -20,6 +20,7 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private InputActionReference sprintAction;
     [SerializeField] private InputActionReference crouchAction;
 
+
     private void Update()
     {
         if (sprintAction.action.IsPressed())
