@@ -160,8 +160,7 @@ public class DirectorScript : MonoBehaviour
 
     public void enforcerReportsFailedChase(Vector3 playerLastLocation, EnforcerAI thisEnforcer)
     {
-        //tell thisEnforcer to go back to post
-        thisEnforcer.ReturnToPost();
+        //Removed thisEnforcer.ReturnToPost(). Opted for a search timer for the enforcer to manage.
 
         //loop through all enforcers, make sure no one is still chasing
         EnforcerAI[] allEnforcers = FindObjectsByType<EnforcerAI>(FindObjectsSortMode.None);
@@ -185,22 +184,23 @@ public class DirectorScript : MonoBehaviour
                 /////DO STUFF HERE
             }
         }
+    }
 
+    public void ReleaseEnforcer(EnforcerAI thisEnforcer)
+    {
         if (this.enforcersInUse.Contains(thisEnforcer))
         {
             this.enforcersInUse.Remove(thisEnforcer);
         }
-        else
-        {
-            UnityEngine.Debug.Log("DirectorScript->enforcerReportsFailedChase . . .thisEnforcer not in this.enforcersInUse variable");
-        }
-        
-
-
     }
 
     public void enforcerReportsChaseHasStarted(Vector3 playerLastLocation, EnforcerAI thisEnforcer)
     {
+        if (thisEnforcer != null && !this.enforcersInUse.Contains(thisEnforcer))
+        {
+            this.enforcersInUse.Add(thisEnforcer);
+        }
+        
         increaseAlertLevel(2.0f);
     }
 
@@ -238,6 +238,12 @@ public class DirectorScript : MonoBehaviour
         else
         {
             this.alertLevel = this.maxAlertLevel;
+        }
+
+        EnforcerAI[] allEnforcers = FindObjectsByType<EnforcerAI>(FindObjectsSortMode.None);
+        for (int i = 0; i < allEnforcers.Length; i++)
+        {
+            allEnforcers[i].UpdateAlertLevel(this.alertLevel);
         }
     }
 

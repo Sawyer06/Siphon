@@ -1,4 +1,4 @@
-using System.Collections;
+using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.AI;
@@ -25,6 +25,8 @@ public class EnforcerAI : enemyMove
     // Locker and Investigation config
     public float searchRadius = 10.0f;
     public float searchSpeedMultiplier = 1.1f;
+    public float maxSearchDuration = 10.0f;
+    public float witnessHideRange = 5.5f;
 
     //Might want to tune this a little...
     public float lockerSearchAlertThreshold = 4.0f;
@@ -48,6 +50,7 @@ public class EnforcerAI : enemyMove
 
     protected float movementMultiplier = 0.9f;
 
+    private Vector3[] patrolPositions;
     private Vector3 lastKnownPosition;
     private Transform chasedPlayerTransform;
     private PlayerController cachedPlayer;
@@ -55,6 +58,12 @@ public class EnforcerAI : enemyMove
     private float nextChaseReportTime;
     private bool isWithGrunt = false;
     private float ignoreLockersUntil;
+
+    // Witness Locker Hide Tracking and investigation timer
+    private float searchTimer;
+    private bool wasPlayerHiding = false;
+    private bool couldSeePlayerLastFrame = false;
+    private bool isForcedLockerCheck = false;
 
     private Locker targetLocker;
     private float lockerInspectTimer;
@@ -74,9 +83,7 @@ public class EnforcerAI : enemyMove
         if (director == null)
             director = FindFirstObjectByType<DirectorScript>();
 
-        GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
-        if (playerObj != null)
-            cachedPlayer = playerObj.GetComponent<PlayerController>();
+        EnsurePlayerReference();
 
         isChase = false;
         isSuspicious = false;
@@ -86,6 +93,27 @@ public class EnforcerAI : enemyMove
 
         if (PatrolPoints != null && PatrolPoints.Length > 0)
         {
+            patrolPositions = new Vector3[PatrolPoints.Length];
+            for (int i = 0; i < PatrolPoints.Length; i++)
+            {
+                if (PatrolPoints[i] == null)
+                {
+                    patrolPositions[i] = transform.position;
+                    continue;
+                }
+
+                Vector3 pos = PatrolPoints[i].position;
+                if (NavMesh.SamplePosition(pos, out NavMeshHit hit, 2.0f, NavMesh.AllAreas))
+                {
+                    patrolPositions[i] = hit.position;
+                }
+                else
+                {
+                    patrolPositions[i] = pos;
+                    Debug.LogWarning($"{name}: PatrolPoint {i} ({PatrolPoints[i].name}) is not near the NavMesh.");
+                }
+            }
+
             SetDestination(PatrolPoints[curPatrolPoint].position);
             ChangeBehavior(Behaviors.Patrol);
         }
@@ -97,11 +125,44 @@ public class EnforcerAI : enemyMove
 
     protected override void Update()
     {
+        EnsurePlayerReference();
+
+
         if (isWithGrunt)
+        {
+            UpdatePlayerVisibilitySnapshot();
             return;
+        }
+
+        HandleWitnessedLockerHide();
+
+        if (enforcerAiBehaviors != Behaviors.Chase)
+        {
+            TryDetectPlayer();
+        }
 
         UpdateMovementSpeed();
         RunBehaviors();
+        UpdatePlayerVisibilitySnapshot();
+    }
+
+    private void EnsurePlayerReference()
+    {
+        if (cachedPlayer == null)
+        {
+            GameObject playerObj = GameObject.FindGameObjectWithTag("Player");
+            if (playerObj != null)
+                cachedPlayer = playerObj.GetComponent<PlayerController>();
+        }
+    }
+
+    private void UpdatePlayerVisibilitySnapshot()
+    {
+        if (cachedPlayer != null)
+        {
+            wasPlayerHiding = cachedPlayer.isHiding;
+            couldSeePlayerLastFrame = !cachedPlayer.isHiding && CanSeePlayer(cachedPlayer.transform);
+        }
     }
 
     private void OnDisable()
@@ -151,6 +212,21 @@ public class EnforcerAI : enemyMove
         }
     }
 
+    private void TryDetectPlayer()
+    {
+        if (cachedPlayer == null)
+            return;
+
+        Transform playerTransform = cachedPlayer.transform;
+
+        if (!CanSeePlayer(playerTransform))
+            return;
+
+        lastLocationDetected = playerTransform;
+        lastKnownPosition = playerTransform.position;
+        StartChase(playerTransform);
+    }
+
     private bool CanSeePlayer(Transform playerTransform)
     {
         if (playerTransform == null)
@@ -169,13 +245,31 @@ public class EnforcerAI : enemyMove
         if (!requireLineOfSight)
             return true;
 
-        Vector3 origin = transform.position + Vector3.up * eyeHeight;
         Vector3 target = playerTransform.position + Vector3.up * eyeHeight;
-        Vector3 direction = target - origin;
+        return HasLineOfSight(target, playerTransform, checkPlayerTag: true);
+    }
 
-        if (Physics.Raycast(origin, direction.normalized, out RaycastHit hit, dist, lineOfSightMask, QueryTriggerInteraction.Ignore))
+    private bool HasLineOfSight(Vector3 targetPoint, Transform allowedTarget, bool checkPlayerTag)
+    {
+        Vector3 origin = transform.position + Vector3.up * eyeHeight;
+        Vector3 direction = targetPoint - origin;
+        float dist = direction.magnitude;
+
+        if (dist <= 0.001f)
+            return true;
+
+        RaycastHit[] hits = Physics.RaycastAll(origin, direction.normalized, dist, lineOfSightMask, QueryTriggerInteraction.Ignore);
+
+        Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+
+        foreach (RaycastHit hit in hits)
         {
-            return hit.transform == playerTransform || hit.transform.CompareTag("Player") || hit.transform.root == playerTransform.root;
+            if (hit.transform.IsChildOf(transform))
+                continue;
+
+            bool hitAllowed = (allowedTarget != null && hit.transform.IsChildOf(allowedTarget)) || (checkPlayerTag && hit.transform.CompareTag("Player"));
+
+            return hitAllowed;
         }
 
         return true;
@@ -261,6 +355,7 @@ public class EnforcerAI : enemyMove
 
         lastKnownPosition = reportedPosition;
         atLastKnownPosition = false;
+        searchTimer = 0.0f;
 
         Debug.Log($"{name}: Investigating {reportedPosition} at alert level {alertLevel}");
 
@@ -273,7 +368,7 @@ public class EnforcerAI : enemyMove
     {
         currentAlertLevel = alertLevel;
         
-        if (enforcerAiBehaviors == Behaviors.CheckingLocker && currentAlertLevel < lockerSearchAlertThreshold)
+        if (enforcerAiBehaviors == Behaviors.CheckingLocker && !isForcedLockerCheck && currentAlertLevel < lockerSearchAlertThreshold)
         {
             ReleaseTargetLocker();
             ChangeBehavior(Behaviors.Searching);
@@ -288,12 +383,28 @@ public class EnforcerAI : enemyMove
 
         Debug.Log($"{name}: Returning to patrol.");
 
+        isWithGrunt = false;
         currentAlertLevel = 0.0f;
         isSuspicious = false;
         chasedPlayerTransform = null;
         lastLocationDetected = null;
+        atLastKnownPosition = false;
+        searchTimer = 0.0f;
+
         ReleaseTargetLocker();
         checkedLockers.Clear();
+
+        if (director != null)
+        {
+            director.ReleaseEnforcer(this);
+        }
+
+        // Attempt to fix enforcers not returning to patrol properly.
+        if (navAgent != null && navAgent.isOnNavMesh)
+        {
+            navAgent.isStopped = false;
+            navAgent.ResetPath();
+        }
 
         if (PatrolPoints != null && PatrolPoints.Length > 0)
         {
@@ -322,6 +433,7 @@ public class EnforcerAI : enemyMove
 
         isChase = true;
         isSuspicious = true;
+        searchTimer = 0.0f;
         chasedPlayerTransform = playerTransform;
         lastLocationDetected = playerTransform;
         lastKnownPosition = playerTransform.position;
@@ -379,16 +491,18 @@ public class EnforcerAI : enemyMove
 
     private void Patrol() //Specifics of control for moving between PatrolPoints
     {
-        if (PatrolPoints == null || PatrolPoints.Length == 0)
+        if (PatrolPoints == null || PatrolPoints.Length == 0 || navAgent == null || !navAgent.isOnNavMesh)
             return;
 
-        float dist = Vector3.Distance(transform.position, PatrolPoints[curPatrolPoint].position);
+        if (navAgent.pathPending)
+            return;
 
-        if (dist > 2.0f)
-        {
-            SetDestination(PatrolPoints[curPatrolPoint].position);
-        }
-        else
+        Vector3 target = patrolPositions[curPatrolPoint];
+        Vector3 flatPos = new Vector3(transform.position.x, 0f, transform.position.z);
+        Vector3 flatTarget = new Vector3(target.x, 0f, target.z);
+        float dist = Vector3.Distance(flatPos, flatTarget);
+
+        if (dist <= 2.0f)
         {
             lastPatrolPoint = curPatrolPoint;
 
@@ -403,7 +517,10 @@ public class EnforcerAI : enemyMove
 
             SetDestination(PatrolPoints[curPatrolPoint].position);
         }
-
+        else if (!navAgent.hasPath || navAgent.pathStatus == NavMeshPathStatus.PathInvalid)
+        {
+            SetDestination(target);
+        }
     }
 
     private void CheckAware()
@@ -438,6 +555,7 @@ public class EnforcerAI : enemyMove
         lastLocationDetected = null;
         checkedLockers.Clear();
         atLastKnownPosition = false;
+        searchTimer = 0.0f;
 
         Debug.Log($"{name}: Lost sight of player. Investigating around {lastKnownPosition}");
 
@@ -452,8 +570,24 @@ public class EnforcerAI : enemyMove
 
     private void SearchArea()
     {
+        if (atLastKnownPosition)
+        {
+            searchTimer += Time.deltaTime;
+            if (searchTimer >= maxSearchDuration)
+            {
+                ReturnToPost();
+                return;
+            }
+        }
+
         if (navAgent.pathPending)
             return;
+
+        if (!atLastKnownPosition && (!navAgent.hasPath || navAgent.pathStatus == NavMeshPathStatus.PathInvalid))
+        {
+            atLastKnownPosition = true;
+            searchTimer = 0.0f;
+        }
 
         if (navAgent.remainingDistance > Mathf.Max(navAgent.stoppingDistance, 1.0f))
             return;
@@ -461,6 +595,7 @@ public class EnforcerAI : enemyMove
         if (!atLastKnownPosition)
         {
             atLastKnownPosition = true;
+            searchTimer = 0.0f;
         }
 
         // When alert level is high, check nearby lockers.
@@ -470,6 +605,7 @@ public class EnforcerAI : enemyMove
             if (nextLocker != null)
             {
                 targetLocker = nextLocker;
+                isForcedLockerCheck = false;
                 ClaimedLockers.Add(targetLocker);
                 lockerInspectTimer = 0.0f;
                 SetDestination(targetLocker.transform.position);
@@ -484,9 +620,8 @@ public class EnforcerAI : enemyMove
 
     private void Wander(Vector3 center, float range) //Implements a random Ai Patrolling path in a specified area, based on an example in https://www.youtube.com/watch?v=dYs0WRzzoRc
     {
-        Vector3 point;
         // Uses the last player location as the center of the search area.
-        if (RandomPoint(center, range, out point))
+        if (RandomPoint(center, range, out Vector3 point))
         {
             Debug.DrawRay(point, Vector3.up, Color.green, 1.0f); //Makes it visible with gizmos
             SetDestination(point);
@@ -497,7 +632,7 @@ public class EnforcerAI : enemyMove
 
     private void CheckLocker()
     {
-        if (targetLocker == null || IsLockerAlreadyOpen(targetLocker))
+        if (targetLocker == null || (!isForcedLockerCheck && IsLockerAlreadyOpen(targetLocker)))
         {
             if (targetLocker != null)
                 checkedLockers.Add(targetLocker);
@@ -580,6 +715,84 @@ public class EnforcerAI : enemyMove
         return closest;
     }
 
+    private void HandleWitnessedLockerHide()
+    {
+        if (cachedPlayer == null)
+            return;
+
+        bool justHidInLocker = !wasPlayerHiding && cachedPlayer.isHiding;
+
+        if (!justHidInLocker)
+            return;
+
+        float distToPlayer = Vector3.Distance(transform.position, cachedPlayer.transform.position);
+        if (distToPlayer > witnessHideRange)
+            return;
+
+        Locker nearbyLocker = FindClosestLockerToPos(cachedPlayer.transform.position, Mathf.Max(lockerPlayerCheckRadius, 2.5f));
+
+        if (nearbyLocker == null)
+            return;
+
+        bool witnessed = isChase || couldSeePlayerLastFrame || !requireLineOfSight || HasLineOfSight(nearbyLocker.transform.position + Vector3.up * eyeHeight, nearbyLocker.transform, checkPlayerTag: false);
+
+        if (witnessed)
+        {
+            ForceCheckLocker(nearbyLocker);
+        }
+    }
+
+    private void ForceCheckLocker(Locker locker)
+    {
+        if (locker == null)
+            return;
+
+        isWithGrunt = false;
+        if (navAgent != null && navAgent.isOnNavMesh)
+            navAgent.isStopped = false;
+
+        ReleaseTargetLocker();
+        checkedLockers.Remove(locker);
+
+        isChase = false;
+        isSuspicious = true;
+        chasedPlayerTransform = null;
+        lastKnownPosition = locker.transform.position;
+        atLastKnownPosition = true;
+        searchTimer = 0.0f;
+
+        targetLocker = locker;
+        isForcedLockerCheck = true;
+        ClaimedLockers.Add(targetLocker);
+        lockerInspectTimer = 0.0f;
+
+        Debug.Log($"{name}: Witnessed player hiding in {locker.name}.");
+
+        SetDestination(targetLocker.transform.position);
+        ChangeBehavior(Behaviors.CheckingLocker);
+    }
+
+    private Locker FindClosestLockerToPos(Vector3 position, float maxRadius)
+    {
+        Locker[] allLockers = FindObjectsByType<Locker>(FindObjectsSortMode.None);
+        Locker closest = null;
+        float closestDistance = maxRadius;
+
+        foreach (Locker locker in allLockers)
+        {
+            if (locker == null)
+                continue;
+
+            float dist = Vector3.Distance(position, locker.transform.position);
+            if (dist <= closestDistance)
+            {
+                closestDistance = dist;
+                closest = locker;
+            }
+        }
+        return closest;
+    }
+
     private bool IsLockerAlreadyOpen(Locker locker)
     {
         Animator lockerAnim = locker.GetComponentInChildren<Animator>();
@@ -616,6 +829,7 @@ public class EnforcerAI : enemyMove
             ClaimedLockers.Remove(targetLocker);
             targetLocker = null;
         }
+        isForcedLockerCheck = false;
     }
 
 
@@ -623,7 +837,7 @@ public class EnforcerAI : enemyMove
     {
         for (int i = 0; i < 10; i++)
         {
-            Vector3 randomPoint = center + Random.insideUnitSphere * range;
+            Vector3 randomPoint = center + UnityEngine.Random.insideUnitSphere * range;
             if (NavMesh.SamplePosition(randomPoint, out NavMeshHit hit, 2.0f, NavMesh.AllAreas)) //documentation: https://docs.unity3d.com/ScriptReference/AI.NavMesh.SamplePosition.html
             {
                 result = hit.position;

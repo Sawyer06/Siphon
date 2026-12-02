@@ -143,6 +143,8 @@ MonoBehaviour:
   chaseReportInterval: 0.5
   searchRadius: 10
   searchSpeedMultiplier: 1.1
+  maxSearchDuration: 10
+  witnessHideRange: 5.5
   lockerSearchAlertThreshold: 4
   lockerSearchRadius: 12
   lockerInteractDistance: 2.2
@@ -219,8 +221,8 @@ Rigidbody:
     m_Bits: 0
   m_ImplicitCom: 1
   m_ImplicitTensor: 1
-  m_UseGravity: 1
-  m_IsKinematic: 0
+  m_UseGravity: 0
+  m_IsKinematic: 1
   m_Interpolate: 0
   m_Constraints: 0
   m_CollisionDetection: 0
