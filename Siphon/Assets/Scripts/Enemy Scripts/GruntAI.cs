@@ -86,9 +86,13 @@ public class GruntAI : enemyMove
                     /////////////////////////////////////
                     this.closestEnforcerScript = this.directorScript.findNearestEnforcer(this.gameObject.transform.position);
 
-                    RunAwayLocation = closestEnforcerScript.transform;
+                    if (this.closestEnforcerScript != null)
+                    {
+                        RunAwayLocation = closestEnforcerScript.transform;
 
-                    closestEnforcerScript.SetGruntInteractionPause(true);
+                        closestEnforcerScript.SetGruntInteractionPause(true);
+                    }
+                    
 
                     this.needsToReportToEnforcer = true;
                     /////////////////////////////////////
@@ -116,7 +120,8 @@ public class GruntAI : enemyMove
             Agent.isStopped = true;
             Hiding = true;
 
-            this.closestEnforcerScript.ReceiveGruntReport(this.LastPlayerLocation);
+            //this.closestEnforcerScript.ReceiveGruntReport(this.LastPlayerLocation);
+            other.gameObject.GetComponent<EnforcerAI>().ReceiveGruntReport(this.LastPlayerLocation);
             UnityEngine.Debug.Log("REPORT GIVEN TO ENFORCER");
             this.needsToReportToEnforcer = false;
 

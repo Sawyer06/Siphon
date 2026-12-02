@@ -29,12 +29,23 @@ public class DirectorScript : MonoBehaviour
 
             if (dist < closestDistance)
             {
-                closestDistance = dist;
-                closestEnforcerScript = thisEnforcerScript;
+                if (!this.enforcersInUse.Contains(thisEnforcerScript))
+                {
+                    closestDistance = dist;
+                    closestEnforcerScript = thisEnforcerScript;
+                }
+                
             }
         }
-
-        return closestEnforcerScript;
+        if (closestEnforcerScript != null)
+        {
+            return closestEnforcerScript;
+        }
+        else
+        {
+            return null;
+        }
+        
     }
 
     public List<EnforcerAI> findListOfNearestEnforcers(Vector3 currentLocation, int howManyEnforcersToFind)
@@ -88,6 +99,11 @@ public class DirectorScript : MonoBehaviour
 
             /////////////////////////////////
         }
+        else
+        {
+            UnityEngine.Debug.Log("DirectorScript -> alertNearestEnforcer . . . no enforcer found");
+            
+        }
     }
 
     //public void alertSpecificEnforcer(Vector3 goToThisPosition, EnforcerAI thisEnforcer)
@@ -138,10 +154,7 @@ public class DirectorScript : MonoBehaviour
 
         float alertLevelIncrease = 1.0f;
 
-        if ( this.alertLevel + alertLevelIncrease <= this.maxAlertLevel )
-        {
-            this.alertLevel += alertLevelIncrease;
-        }
+        this.increaseAlertLevel(alertLevelIncrease);
         
     }
 
