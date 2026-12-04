@@ -36,6 +36,7 @@ public class TreasureScript : MonoBehaviour
     {
         this.directorScript.treasureHasBeenGrabbed(this.gameObject.transform.position);
 
+        this.canInteract = false;
         this.gameObject.SetActive(false);
 
     }
