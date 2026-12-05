@@ -7,6 +7,7 @@ public class TreasureScript : MonoBehaviour
 {
     [SerializeField] private TMP_Text openButtonPrompt;
     [SerializeField] private InputActionReference openAction;
+    [SerializeField] private AudioSource collectSound;
     private bool canInteract;
     private PlayerController player;
     private DirectorScript directorScript;
@@ -35,6 +36,9 @@ public class TreasureScript : MonoBehaviour
     void playerInteractedWithThisObject()
     {
         this.directorScript.treasureHasBeenGrabbed(this.gameObject.transform.position);
+
+        if (!collectSound.isPlaying)
+            collectSound.Play();
 
         this.canInteract = false;
         this.gameObject.SetActive(false);

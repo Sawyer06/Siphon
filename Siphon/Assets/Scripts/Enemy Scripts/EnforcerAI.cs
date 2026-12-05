@@ -12,6 +12,9 @@ public class EnforcerAI : enemyMove
     public enum Behaviors { Idle, Patrol, Chase, Searching, CheckingLocker };
     public Behaviors enforcerAiBehaviors = Behaviors.Idle;
 
+    public AudioSource heartBeatSlowSound;
+    public AudioSource heartBeatFastSound;
+
     // Multi-Agent
     public DirectorScript director;
 
@@ -467,10 +470,14 @@ public class EnforcerAI : enemyMove
                 break;
 
             case Behaviors.Chase:
+                if (!heartBeatFastSound.isPlaying && !heartBeatSlowSound.isPlaying)
+                    heartBeatFastSound.Play();
                 CheckAware();
                 break;
 
             case Behaviors.Searching:
+                if (!heartBeatSlowSound.isPlaying && !heartBeatFastSound.isPlaying)
+                    heartBeatSlowSound.Play();
                 SearchArea();
                 break;
 

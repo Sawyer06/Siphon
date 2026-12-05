@@ -11,6 +11,8 @@ public class VisionSecurityCamera : MonoBehaviour
     public float detectRange = 15;
     public float detectAngle = 28;
 
+    public AudioSource alertSound;
+
     bool isInAngle, isInRange, isNotHidden;
 
     private GameObject Player;
@@ -68,10 +70,11 @@ public class VisionSecurityCamera : MonoBehaviour
                 UnityEngine.Debug.Log("SEEN BY CAMERA");
                 playerAlreadySpotted = true;
 
+                if (!alertSound.isPlaying)
+                    alertSound.Play();
 
 
-
-                    Vector3 playerLocation = Player.transform.position;
+                Vector3 playerLocation = Player.transform.position;
 
                 if (directorScript != null)
                 {

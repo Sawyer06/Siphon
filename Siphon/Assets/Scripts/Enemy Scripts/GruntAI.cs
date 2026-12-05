@@ -26,6 +26,8 @@ public class GruntAI : enemyMove
     private bool needsToReportToEnforcer = false;
     //////////
 
+    public AudioSource alertSound;
+
     protected override void Start()
     {
         Agent = GetComponent<NavMeshAgent>();
@@ -80,6 +82,9 @@ public class GruntAI : enemyMove
             {
                 if (Player.isHiding == false)
                 {
+                    if (!alertSound.isPlaying)
+                        alertSound.Play();
+
                     LastPlayerLocation = other.transform.position;
 
                     //find nearest enforcer, make this the RunAwayLocation
